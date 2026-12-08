@@ -33,10 +33,23 @@ dictation. Text is ready about 0.3–0.7 s after you release the hotkey, instead
 | Time from release to text | 0.48–0.70 s | 0.29–0.39 s |
 | English with vocabulary | good, a few misses | good, a few misses |
 | Persian, language set to Persian | rough | good |
-| Persian, auto-detect | fails (detected Norwegian) | good |
+| Persian, auto-detect | fails (detected Norwegian, or empty) | good |
+| Persian and English mixed in one dictation | not usable | good (English words inside Persian come out in Persian script) |
 | Price on Opper | $0.0088 / audio minute | ~$0.0095 / minute (token priced) |
 
 Recommendation: **Gemini Live EU with Auto-detect** for English and Persian in one mode.
+Measured in daily use: text 0.32–0.59 s after release.
+
+Benchmark tool: `docs/opper/tools/bench_opper_realtime.py` (streams WAVs at real-time pace to several models;
+VoiceInk keeps recordings in `~/Library/Application Support/com.prakashjoshipax.VoiceInk/Recordings/`).
+
+## Notes from use
+
+- **Word list trade-off:** unclear speech can be turned into a dictionary name (a mumble became "Soroush Ghostty").
+  Keep rarely said names out of the dictionary.
+- **Auto Learn in terminals:** VoiceInk can read the terminal, but Claude Code's input box redraws pasted text
+  (wrapping, prompt characters, right-to-left Persian), so Auto Learn cannot find the pasted range
+  (`pasted-range-invalid`) and skips. Use Quick Add to Dictionary there; normal text fields work.
 
 Other Opper live transcription models (OpenAI `gpt-live-transcribe`, ElevenLabs Scribe live, Reson8, US Gemini)
 exist but were blocked by our project's EU-only model allowlist; Soniox is not on Opper.
