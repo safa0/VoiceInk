@@ -45,7 +45,7 @@ VoiceInk keeps recordings in `~/Library/Application Support/com.prakashjoshipax.
 
 ## Notes from use
 
-- **Word list trade-off:** unclear speech can be turned into a dictionary name (a mumble became "Soroush Ghostty").
+- **Word list trade-off:** unclear speech can be turned into a dictionary name (a mumble came out as two names from the dictionary).
   Keep rarely said names out of the dictionary.
 - **Auto Learn in terminals:** VoiceInk can read the terminal, but Claude Code's input box redraws pasted text
   (wrapping, prompt characters, right-to-left Persian), so Auto Learn cannot find the pasted range
