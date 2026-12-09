@@ -64,9 +64,24 @@ protocol StreamingTranscriptionProvider: AnyObject {
     /// Provider-confirmed full transcript emitted only after all submitted audio has been finalized.
     /// Providers without a distinct end-of-stream acknowledgement use the shared committed-event behavior.
     var finalizationEvents: AsyncStream<String>? { get }
+
+    /// How long to wait for the final `committed` event after `commit()`.
+    var finalCommitTimeout: TimeInterval { get }
+
+    /// True when the server went silent while loud audio was still being sent, so the streamed text is
+    /// probably incomplete and the whole recording should be transcribed again in batch mode.
+    var shouldFallbackToBatch: Bool { get }
 }
 
 extension StreamingTranscriptionProvider {
     var stopDisposition: StreamingStopDisposition { .finalizeStreaming }
     var finalizationEvents: AsyncStream<String>? { nil }
+    var shouldFallbackToBatch: Bool { false }
+    /// Override: `defaults write com.prakashjoshipax.VoiceInk StreamingFinalCommitTimeoutSeconds -float 10`
+    var finalCommitTimeout: TimeInterval { Self.configuredSeconds("StreamingFinalCommitTimeoutSeconds", default: 10) }
+
+    static func configuredSeconds(_ key: String, default value: TimeInterval) -> TimeInterval {
+        let v = UserDefaults.standard.double(forKey: key)
+        return v > 0 ? v : value
+    }
 }

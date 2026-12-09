@@ -267,7 +267,13 @@ class StreamingTranscriptionService {
             }
             finalText = finalization.text
         case .committedEvent(let signalStream):
-            finalText = await waitForFinalCommit(signalStream: signalStream)
+            finalText = await waitForFinalCommit(signalStream: signalStream, timeout: provider.finalCommitTimeout)
+            if provider.shouldFallbackToBatch {
+                logger.warning("Server stopped transcribing while speech continued; using batch fallback")
+                state = .done
+                await cleanupStreaming()
+                return .requiresBatchFallback
+            }
         }
         if let stopStartedAt {
             logger.notice(
@@ -435,8 +441,8 @@ class StreamingTranscriptionService {
         }
     }
 
-    /// Waits for the server to acknowledge our explicit commit, with a 10-second timeout.
-    private func waitForFinalCommit(signalStream: AsyncStream<Void>) async -> String {
+    /// Waits for the server to acknowledge our explicit commit, up to `timeout` seconds.
+    private func waitForFinalCommit(signalStream: AsyncStream<Void>, timeout: TimeInterval) async -> String {
         // Race: wait for commit acknowledgment vs timeout
         let receivedInTime = await withTaskGroup(of: Bool.self) { group in
             group.addTask { @MainActor in
@@ -447,7 +453,7 @@ class StreamingTranscriptionService {
             }
 
             group.addTask {
-                try? await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                 return false
             }
 

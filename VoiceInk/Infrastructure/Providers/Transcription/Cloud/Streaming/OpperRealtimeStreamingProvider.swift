@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import os
 
 /// Streams mic audio to an Opper realtime transcription WebSocket (`wss://api.opper.ai/v3/realtime`).
 /// Protocol: https://docs.opper.ai/build/realtime/protocol
@@ -7,10 +8,28 @@ final class OpperRealtimeStreamingProvider: StreamingTranscriptionProvider {
 
     private static let endpoint = "wss://api.opper.ai/v3/realtime"
 
+    private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "OpperRealtimeStreamingProvider")
     private let modelContext: ModelContext
     private var socket: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var eventsContinuation: AsyncStream<StreamingTranscriptionEvent>.Continuation?
+    /// True while an utterance is open (partial seen, not yet committed). Written by the receive task, read at stop.
+    private let hasOpenUtterance = OSAllocatedUnfairLock(initialState: false)
+
+    /// Server VAD (cannot be disabled for Gemini) may already have committed everything; then `audio.commit`
+    /// gets no reply (verified live). A real reply to a pending utterance takes ~0.5 s, so wait briefly (default 0.75 s, Settings > Final Text Wait).
+    var finalCommitTimeout: TimeInterval {
+        hasOpenUtterance.withLock { $0 }
+            ? Self.configuredSeconds("StreamingFinalCommitTimeoutSeconds", default: 10)
+            : Self.configuredSeconds("OpperIdleFinalCommitTimeoutSeconds", default: 0.75)
+    }
+
+    /// Loud PCM bytes sent since the last server event. Gemini Live stops answering after its first VAD commit
+    /// even while speech continues (verified live), so a large value at stop means words were lost.
+    private let unheardLoudBytes = OSAllocatedUnfairLock(initialState: 0)
+
+    var shouldFallbackToBatch: Bool { unheardLoudBytes.withLock { $0 } > 48_000 }  // 1.5 s of speech
+
     private(set) var transcriptionEvents: AsyncStream<StreamingTranscriptionEvent>
 
     init(modelContext: ModelContext) {
@@ -65,6 +84,7 @@ final class OpperRealtimeStreamingProvider: StreamingTranscriptionProvider {
     }
 
     func sendAudioChunk(_ data: Data) async throws {
+        if Self.isLoud(data) { unheardLoudBytes.withLock { $0 += data.count } }
         try await send(["type": "audio.append", "audio": data.base64EncodedString()])
     }
 
@@ -133,15 +153,21 @@ final class OpperRealtimeStreamingProvider: StreamingTranscriptionProvider {
         while !Task.isCancelled {
             do {
                 let event = try await receiveJSON()
+                if ["text.delta", "transcript.partial", "transcript.committed"].contains(event["type"] as? String) {
+                    unheardLoudBytes.withLock { $0 = 0 }
+                }
                 switch event["type"] as? String {
                 case "text.delta":
                     pending += event["delta"] as? String ?? ""
+                    hasOpenUtterance.withLock { $0 = true }
                     eventsContinuation?.yield(.partial(text: pending))
                 case "transcript.partial":
                     pending = event["transcript"] as? String ?? ""
+                    hasOpenUtterance.withLock { $0 = true }
                     eventsContinuation?.yield(.partial(text: pending))
                 case "transcript.committed":
                     pending = ""
+                    hasOpenUtterance.withLock { $0 = false }
                     eventsContinuation?.yield(.committed(text: event["transcript"] as? String ?? ""))
                 case "error":
                     eventsContinuation?.yield(.error(StreamingTranscriptionError.serverError(Self.message(of: event))))
@@ -155,6 +181,16 @@ final class OpperRealtimeStreamingProvider: StreamingTranscriptionProvider {
                 return
             }
         }
+    }
+
+    /// RMS above about -44 dBFS counts as speech.
+    private static func isLoud(_ data: Data) -> Bool {
+        let count = data.count / 2
+        guard count > 0 else { return false }
+        let sum = data.withUnsafeBytes { raw -> Double in
+            raw.bindMemory(to: Int16.self).reduce(0.0) { $0 + Double($1) * Double($1) }
+        }
+        return (sum / Double(count)).squareRoot() > 200
     }
 
     private static func message(of event: [String: Any]) -> String {

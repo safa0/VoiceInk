@@ -24,6 +24,7 @@ struct SettingsView: View {
     @AppStorage(AppLanguagePreference.userDefaultsKey) private var appLanguagePreference = AppLanguagePreference
         .systemValue
     @AppStorage(RecorderDisplaySettingsKeys.showLiveTranscript) private var showLiveTranscript = true
+    @AppStorage("OpperIdleFinalCommitTimeoutSeconds") private var idleFinalCommitTimeout = 0.75
     @AppStorage(FinishAndSendSettings.key) private var finishAndSendKey = FinishAndSendKey.none.rawValue
     @State private var showResetOnboardingAlert = false
     @State private var showLanguageRestartAlert = false
@@ -224,6 +225,17 @@ struct SettingsView: View {
                     HStack(spacing: 4) {
                         Text("Live Text Display")
                         InfoTip("Shows live text while recording with realtime models.")
+                    }
+                }
+
+                Picker(selection: $idleFinalCommitTimeout) {
+                    ForEach([0.25, 0.5, 0.75, 1.0, 1.5, 2.0], id: \.self) { seconds in
+                        Text(String(format: "%.2gs", seconds)).tag(seconds)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Final Text Wait (Opper)")
+                        InfoTip("After you release the key, how long to wait for a last server reply when the server has already finished your last phrase. Lower is faster; too low can drop the last words.")
                     }
                 }
             }
